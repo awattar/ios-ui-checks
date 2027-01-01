@@ -109,3 +109,7 @@ python3 -m unittest discover -s Tests -v
 ```
 
 These tests compile the Swift comparator and exercise image differences, thresholds, invalid inputs, attachment ownership, path checks and reference preservation without booting a simulator.
+
+## License
+
+[MIT](LICENSE) © 2027 awattar.
