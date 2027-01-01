@@ -1,0 +1,10 @@
+{
+  "project": "Example/Shelf.xcodeproj",
+  "scheme": "Shelf",
+  "target": "ShelfUITests",
+  "cases": {
+    "ShelfTests/testLight": ["shelf-light", "saved-light"],
+    "ShelfTests/testDark": ["shelf-dark", "saved-dark"],
+    "ShelfTests/testLargeText": ["shelf-large", "saved-large"]
+  }
+}

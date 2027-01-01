@@ -1,0 +1,35 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 56;
+ objects = {
+ 000000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; TargetAttributes = {000000000000000000000004 = {TestTargetID = 000000000000000000000003; }; }; }; buildConfigurationList = 000000000000000000000066; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base,); mainGroup = 000000000000000000000002; productRefGroup = 000000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (000000000000000000000003, 000000000000000000000004,); };
+ 000000000000000000000002 = {isa = PBXGroup; children = (000000000000000000000006, 000000000000000000000007, 000000000000000000000008, 000000000000000000000005,); sourceTree = "<group>"; };
+ 000000000000000000000005 = {isa = PBXGroup; children = (000000000000000000000009, 00000000000000000000000A,); name = Products; sourceTree = "<group>"; };
+ 000000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Shelf/ShelfApp.swift"; sourceTree = "<group>"; };
+ 000000000000000000000010 = {isa = PBXBuildFile; fileRef = 000000000000000000000006; };
+ 000000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ShelfUITests/ShelfTests.swift"; sourceTree = "<group>"; };
+ 000000000000000000000011 = {isa = PBXBuildFile; fileRef = 000000000000000000000007; };
+ 000000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Support/UIStateChecks.swift"; sourceTree = "<group>"; };
+ 000000000000000000000012 = {isa = PBXBuildFile; fileRef = 000000000000000000000008; };
+ 000000000000000000000009 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Shelf.app; sourceTree = BUILT_PRODUCTS_DIR; };
+ 00000000000000000000000A = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = ShelfUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+ 000000000000000000000003 = {isa = PBXNativeTarget; buildConfigurationList = 000000000000000000000070; buildPhases = (000000000000000000000014,); buildRules = (); dependencies = (); name = Shelf; productName = Shelf; productReference = 000000000000000000000009; productType = "com.apple.product-type.application"; };
+ 000000000000000000000004 = {isa = PBXNativeTarget; buildConfigurationList = 00000000000000000000007A; buildPhases = (000000000000000000000015,); buildRules = (); dependencies = (000000000000000000000016,); name = ShelfUITests; productName = ShelfUITests; productReference = 00000000000000000000000A; productType = "com.apple.product-type.bundle.ui-testing"; };
+ 000000000000000000000014 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000010,); runOnlyForDeploymentPostprocessing = 0; };
+ 000000000000000000000015 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000011, 000000000000000000000012,); runOnlyForDeploymentPostprocessing = 0; };
+ 000000000000000000000016 = {isa = PBXTargetDependency; target = 000000000000000000000003; targetProxy = 000000000000000000000017; };
+ 000000000000000000000017 = {isa = PBXContainerItemProxy; containerPortal = 000000000000000000000001; proxyType = 1; remoteGlobalIDString = 000000000000000000000003; remoteInfo = Shelf; };
+ 000000000000000000000064 = {isa = XCBuildConfiguration; name = Debug; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = iphonesimulator; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; };
+000000000000000000000065 = {isa = XCBuildConfiguration; name = Release; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = iphonesimulator; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; };
+000000000000000000000066 = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000064, 000000000000000000000065,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+ 00000000000000000000006E = {isa = XCBuildConfiguration; name = Debug; buildSettings = { GENERATE_INFOPLIST_FILE = YES; PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = org.example.shelfchecks; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; };
+00000000000000000000006F = {isa = XCBuildConfiguration; name = Release; buildSettings = { GENERATE_INFOPLIST_FILE = YES; PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = org.example.shelfchecks; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; };
+000000000000000000000070 = {isa = XCConfigurationList; buildConfigurations = (00000000000000000000006E, 00000000000000000000006F,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+ 000000000000000000000078 = {isa = XCBuildConfiguration; name = Debug; buildSettings = { GENERATE_INFOPLIST_FILE = YES; PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = org.example.shelfchecks.uitests; TEST_TARGET_NAME = Shelf; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; };
+000000000000000000000079 = {isa = XCBuildConfiguration; name = Release; buildSettings = { GENERATE_INFOPLIST_FILE = YES; PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = org.example.shelfchecks.uitests; TEST_TARGET_NAME = Shelf; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; };
+00000000000000000000007A = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000078, 000000000000000000000079,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+ };
+ rootObject = 000000000000000000000001;
+}
