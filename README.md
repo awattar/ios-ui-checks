@@ -19,6 +19,37 @@ python3 check.py --device "iPhone 17" --os 27.3
 
 Substitute your installed model and runtime. Repeat `--device` for several sizes. Use the simulator UDID when names are ambiguous. A regular run fails if a reference is missing. To see the comparison fail, temporarily change the book title in the example and rerun without `--record`.
 
+## Agent workflow
+
+A fresh clone includes no approved screenshots. Start with a plan, then collect evidence or compare against references you already trust. The commands below work from any shell. [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) share the same instructions. The [repository skill](.agents/skills/ios-ui-checks/SKILL.md) describes the workflow for agents.
+
+```sh
+python3 check.py --device "iPhone 17" --os 27.3 --plan --json
+python3 check.py --device "iPhone 17" --os 27.3 --test ShelfTests/testLargeText --capture-only --json
+python3 check.py --device "iPhone 17" --os 27.3 --json
+```
+
+Use the same `--config` on all commands for another project. Select one or more exact test methods with repeated `--test` flags. Omitting that flag selects every configured method. Each selected method runs once per configured device in a successful run. Plan, capture and record modes are mutually exclusive. Only the explicit `--record` option writes references.
+
+### JSON contract
+
+When running checks with `--json`, parse stdout as a single JSON object and verify `version` is 1. Treat missing or malformed output as an incomplete run. A zero exit code means the requested operation succeeded. Use `status` to tell which operation completed.
+
+| Exit | Status | Meaning |
+| --- | --- | --- |
+| 0 | `planned` | Read configuration, simulator inventory and reference availability. Nothing built or written. |
+| 0 | `captured` | XCTest and PNG validation passed. No comparison. |
+| 0 | `recorded` | References were written. A separate comparison is still needed. |
+| 0 | `passed` | Every requested capture matched. |
+| 1 | `failed` | At least one screenshot differed or a reference was missing. |
+| 2 | `error` | Arguments, configuration, simulator selection, build, XCTest, export, decoding or recording failed. |
+
+`results` contains one item per planned device and capture. Each identifies `device`, `test`, `name`, `reference` and whether the reference existed at planning time. The item `status` starts as `pending`. A completed comparison sets it to `matched`, `different` or `missing_reference`. A difference includes a human-readable `detail`. The item may instead be `validating`, `captured`, `recorded` or `comparison_error`. When available, `actual` locates the captured PNG.
+
+On errors, inspect `phase` and the optional `device`, `error` class and `log` path. All reported paths, including the optional `run` directory, are relative to the configuration's parent. Build and test logs stay local. The JSON can contain project, screen and simulator names, so review it before sharing.
+
+An example request for a coding agent is “Check the enlarged text case on the smaller iPhone. Explain any screenshot differences and leave the references unchanged.”
+
 ## Add your own screens
 
 1. Read [Security and privacy](SECURITY.md) before running a project. Copy [UIStateChecks.swift](Support/UIStateChecks.swift) into your simulator UI-test target only.

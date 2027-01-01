@@ -1,0 +1,4 @@
+interface:
+  display_name: "iOS UI Checks"
+  short_description: "Run and triage iPhone UI checks with XCTest"
+  default_prompt: "Use $ios-ui-checks to verify the affected screens and report differences without updating references."

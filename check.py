@@ -114,97 +114,186 @@ def export_captures(export, captures, device, expected):
         shutil.copyfile(image, captures / (name + ".png"))
 
 
-def run_tests(work, root, project, scheme, target, expected, devices):
+def run_tool(command, **options):
+    # Keep shell credentials out of build phases and close stdin for unattended runs.
+    keep = {"PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "DEVELOPER_DIR",
+            "TMPDIR", "__CF_USER_TEXT_ENCODING", "SHELL", "XCODE_SELECT_DEVELOPER_DIR"}
+    env = {key: value for key, value in os.environ.items() if key in keep}
+    return subprocess.run(command, env=env, stdin=subprocess.DEVNULL, **options)
+
+
+def logged(command, root, report, phase, log):
+    report.update(phase=phase, log=str(log.relative_to(root)))
+    with log.open("a") as out:
+        run_tool(command, cwd=root, stdout=out, stderr=subprocess.STDOUT, check=True)
+
+
+def run_tests(work, root, project, scheme, target, expected, devices, report, quiet):
     build = work / "DerivedData"
     selectors = [f"-only-testing:{target}/{method}" for method in sorted(set(expected.values()))]
     destination = "platform=iOS Simulator,id="
     command = ["xcodebuild", "build-for-testing", "-project", project, "-scheme", scheme,
                "-configuration", "Debug", "-derivedDataPath", build, "-quiet",
                "-destination", destination + next(iter(devices.values())), "ONLY_ACTIVE_ARCH=YES"]
-    subprocess.run(command, cwd=root, check=True)
+    logged(command, root, report, "build", work / "build.log")
     plans = list((build / "Build/Products").glob("*.xctestrun"))
     require(len(plans) == 1 and not plans[0].is_symlink(), "Expected one test plan in a fresh build")
     for key, device in devices.items():
-        print(f"Testing {key}", flush=True)
+        report["device"] = key
+        if not quiet:
+            print(f"Testing {key}", flush=True)
         folder = work / key
         folder.mkdir(parents=True)
         bundle = folder / "Run.xcresult"
-        with (folder / "test.log").open("w") as log:
-            subprocess.run(["xcodebuild", "test-without-building", "-xctestrun", plans[0],
-                            "-destination", destination + device, "-parallel-testing-enabled", "NO",
-                            "-resultBundlePath", bundle, *selectors], cwd=root,
-                           stdout=log, stderr=subprocess.STDOUT, check=True)
+        logged(["xcodebuild", "test-without-building", "-xctestrun", plans[0],
+                "-destination", destination + device, "-parallel-testing-enabled", "NO",
+                "-resultBundlePath", bundle, *selectors], root, report, "test", folder / "test.log")
         export = folder / "export"
-        subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", bundle,
-                        "--output-path", export], check=True, stdout=subprocess.DEVNULL)
+        logged(["xcrun", "xcresulttool", "export", "attachments", "--path", bundle,
+                "--output-path", export], root, report, "export", folder / "export.log")
         export_captures(export, folder / "captures", device, expected)
+    report.pop("device", None)
 
 
-def compare(work, root, scheme, devices, names, args):
-    comparator = work / "compare"
-    subprocess.run(["xcrun", "swiftc", "-O", "-module-cache-path", work / "Modules",
-                    TOOLS / "Compare.swift", "-o", comparator], check=True)
-    updates = []
-    failed = []
+def plan(root, scheme, devices, names):
     for key in devices:
         folder = checked_path(root, Path("References") / scheme / key)
         for name in sorted(names):
-            actual = checked_path(work, Path(key) / "captures" / (name + ".png"))
             ref = checked_path(folder, name + ".png")
+            require(not ref.exists() or ref.is_file(), "Invalid reference file")
+            yield dict(device=key, test=names[name], name=name, status="pending",
+                       reference=str(ref.relative_to(root)), reference_exists=ref.is_file())
+
+
+def compare(work, root, report, args):
+    comparator = work / "compare"
+    log = work / "compare.log"
+    logged(["xcrun", "swiftc", "-O", "-module-cache-path", work / "Modules",
+            TOOLS / "Compare.swift", "-o", comparator], root, report, "compile", log)
+    updates = []
+    failed = []
+    report["phase"] = "compare"
+    for item in report["results"]:
+        key, name = item["device"], item["name"]
+        actual = checked_path(work, Path(key) / "captures" / (name + ".png"))
+        item["actual"] = str(actual.relative_to(root))
+        ref = checked_path(root, item["reference"])
+        if args.record or args.capture_only:
+            item["status"] = "validating"
+            logged([comparator, actual], root, report, "validate", log)
+            item["status"] = "captured"
             if args.record:
-                require(not ref.exists() or ref.is_file(), "Invalid reference file")
-                subprocess.run([comparator, actual], check=True)
-                updates.append((actual, ref))
-            elif not ref.is_file():
-                failed.append(f"Missing reference {key}/{name}")
-            else:
-                result = subprocess.run([comparator, ref, actual, str(args.tolerance),
-                                         str(args.max_fraction)], text=True, stdout=subprocess.PIPE)
-                if result.returncode:
-                    failed.append(f"{key}/{name} {result.stdout.strip() or 'comparison failed'}")
-    require(not failed, "\n".join(failed))
+                updates.append((actual, ref, item))
+        elif not ref.is_file():
+            item["status"] = "missing_reference"
+            failed.append(f"Missing reference {key}/{name}")
+        else:
+            with log.open("a") as out:
+                result = run_tool([comparator, ref, actual, str(args.tolerance), str(args.max_fraction)],
+                                  text=True, stdout=subprocess.PIPE, stderr=out)
+            if result.returncode not in (0, 1):
+                item["status"] = "comparison_error"
+                raise ValueError(f"Could not compare {key}/{name}")
+            item["status"] = "different" if result.returncode else "matched"
+            if result.returncode:
+                item["detail"] = result.stdout.strip()
+                failed.append(f"{key}/{name} {item['detail']}")
+    if failed:
+        report["status"] = "failed"
+        if not args.json:
+            print("\n".join(failed), file=sys.stderr)
+        return 1
     # Write only after every requested test and PNG validation passed.
-    for actual, ref in updates:
+    if updates:
+        report["phase"] = "record"
+    for actual, ref, item in updates:
         ref.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=ref.parent, delete=False) as tmp:
             with actual.open("rb") as src:
                 shutil.copyfileobj(src, tmp)
         os.replace(tmp.name, ref)
-    print("Recorded" if args.record else "Matched", len(devices) * len(names), "screenshots")
+        item["status"] = "recorded"
+    report["status"] = "recorded" if args.record else "captured" if args.capture_only else "passed"
+    if not args.json:
+        print("Recorded" if args.record else "Captured" if args.capture_only else "Matched",
+              len(report["results"]), "screenshots")
+    return 0
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError(message)
+
+
+def execute(argv, report):
+    parser = Parser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--config", type=Path, default=Path("checks.json"))
     parser.add_argument("--device", required=True, action="append", help="iPhone name or UDID, repeatable")
     parser.add_argument("--os", help="Installed iOS runtime, e.g. 18.5")
-    parser.add_argument("--record", action="store_true", help="Replace named references after all checks pass")
+    parser.add_argument("--test", action="append", help="Configured Class/testMethod, repeatable")
+    parser.add_argument("--json", action="store_true", help="Emit one versioned result on stdout")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--plan", action="store_true", help="List checks and reference availability without building")
+    modes.add_argument("--capture-only", action="store_true", help="Run and validate captures without comparing or recording")
+    modes.add_argument("--record", action="store_true", help="Replace named references after all checks pass")
     parser.add_argument("--tolerance", type=int, default=8, help="Maximum per-channel delta, 0 to 254")
     parser.add_argument("--max-fraction", type=float, default=0.0001, help="Allowed fraction of changed pixels")
-    args = parser.parse_args()
-    # Do not forward unrelated shell credentials to build and test subprocesses.
-    keep = {"PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "DEVELOPER_DIR",
-            "TMPDIR", "__CF_USER_TEXT_ENCODING", "SHELL", "XCODE_SELECT_DEVELOPER_DIR"}
-    for key in set(os.environ) - keep:
-        del os.environ[key]
+    args = parser.parse_args(argv)
     require(0 <= args.tolerance < 255 and 0 <= args.max_fraction < 1, "Invalid comparison thresholds")
+    report.update(mode="plan" if args.plan else "capture" if args.capture_only else "record" if args.record else "compare",
+                  phase="config")
     require(not args.config.is_symlink(), "Specify a regular configuration file")
     path = args.config.resolve(strict=True)
     root = path.parent
     project, scheme, target, names = settings(path)
-    inventory = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
-    devices = select_devices(inventory, args.device, args.os)
+    if args.test:
+        require(set(args.test) <= set(names.values()), "Choose an exact test method from the configuration")
+        names = {name: test for name, test in names.items() if test in args.test}
+    report["phase"] = "devices"
+    inventory = run_tool(["xcrun", "simctl", "list", "devices", "available", "-j"],
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+    devices = select_devices(json.loads(inventory.stdout), args.device, args.os)
+    report["phase"] = "plan"
+    report["results"] = list(plan(root, scheme, devices, names))
+    if args.plan:
+        report["status"] = "planned"
+        if not args.json:
+            for item in report["results"]:
+                state = "present" if item["reference_exists"] else "missing"
+                print(item["test"], item["reference"], state)
+        return 0
+    report["phase"] = "workspace"
     artifacts = checked_path(root, ".ui-checks")
     artifacts.mkdir(exist_ok=True, mode=0o700)
     work = Path(tempfile.mkdtemp(dir=artifacts, prefix="run-"))
-    print(f"Local results in {work}", flush=True)
-    run_tests(work, root, project, scheme, target, names, devices)
-    compare(work, root, scheme, devices, names, args)
+    report["run"] = str(work.relative_to(root))
+    if not args.json:
+        print(f"Local results in {work}", flush=True)
+    run_tests(work, root, project, scheme, target, names, devices, report, args.json)
+    return compare(work, root, report, args)
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    report = dict(version=1, phase="arguments", status="error", results=[])
+    try:
+        code = execute(argv, report)
+        report.pop("log", None)
+        report["phase"] = "complete"
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError,
+            subprocess.CalledProcessError) as error:
+        # Keep raw tool output, device identifiers, absolute paths and invalid input out of JSON.
+        code = 2
+        report["error"] = type(error).__name__
+        if "--json" not in argv:
+            print(f"UI checks failed during {report['phase']}: {error}", file=sys.stderr)
+            if "log" in report:
+                print("Local log:", report["log"], file=sys.stderr)
+    if "--json" in argv:
+        print(json.dumps(report, sort_keys=True))
+    return code
 
 
 if __name__ == "__main__":
     os.umask(0o077)
-    try:
-        main()
-    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
-        sys.exit(f"UI checks failed: {error}")
+    sys.exit(main())

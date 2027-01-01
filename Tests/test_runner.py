@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout, redirect_stderr
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -120,6 +122,111 @@ class RunnerTests(unittest.TestCase):
         (folder / "b.png").write_bytes(b"invalid")
         with patch("check.subprocess.run", side_effect=[None, None, subprocess.CalledProcessError(2, "compare")]):
             with self.assertRaises(subprocess.CalledProcessError):
-                check.compare(work, self.root, "Book", [self.key], ["a", "b"], SimpleNamespace(record=True))
+                names = {"a": "BookTests/testOpen", "b": "BookTests/testOpen"}
+                items = list(check.plan(self.root, "Book", [self.key], names))
+                check.compare(work, self.root, {"results": items}, SimpleNamespace(record=True))
         self.assertEqual(ref.read_bytes(), b"original")
         self.assertFalse((ref.parent / "b.png").exists())
+
+    def invoke(self, *args, device="iPhone"):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = check.main(["--json", "--config", str(self.config), "--device", device, *args])
+        self.assertEqual(err.getvalue(), "")
+        self.assertNotIn(str(self.root), out.getvalue())
+        self.assertNotIn(self.device, out.getvalue())
+        self.assertNotIn("sensitive", out.getvalue())
+        report = json.loads(out.getvalue())
+        self.assertEqual(report["version"], 1)
+        return code, report
+
+    def fake_run(self, command, **options):
+        self.assertIs(options["stdin"], subprocess.DEVNULL)
+        self.assertNotIn("AGENT_SECRET", options["env"])
+        if command[1] == "simctl":
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(self.inventory))
+        if command[1] == "build-for-testing":
+            work = Path(command[command.index("-derivedDataPath") + 1])
+            products = work / "Build/Products"
+            products.mkdir(parents=True)
+            (products / "Sample.xctestrun").touch()
+        elif command[1] == "test-without-building":
+            self.assertIn("-only-testing:UITests/BookTests/testOpen", command)
+            self.assertNotIn("-only-testing:UITests/BookTests/testSkipped", command)
+            if self.fail_test:
+                print("sensitive xcode diagnostics", file=options["stdout"])
+                raise subprocess.CalledProcessError(65, command)
+        elif command[1] == "xcresulttool":
+            export = Path(command[-1])
+            export.mkdir()
+            (export / "manifest.json").write_text(json.dumps([self.test]))
+            (export / "result.png").write_bytes(self.image.read_bytes())
+        elif command[1] == "swiftc":
+            return
+        elif len(command) == 5:
+            return subprocess.CompletedProcess(command, self.delta, stdout="1 of 2 pixels changed")
+        else:
+            self.assertEqual(len(command), 2)
+        return subprocess.CompletedProcess(command, 0)
+
+    def simulate(self, *args, delta=0, fail_test=False):
+        self.settings(cases={"BookTests/testOpen": ["open"], "BookTests/testSkipped": ["skipped"]})
+        self.delta, self.fail_test = delta, fail_test
+        with patch.dict("os.environ", {"AGENT_SECRET": "sensitive"}), \
+                patch("check.subprocess.run", side_effect=self.fake_run):
+            return self.invoke("--test", "BookTests/testOpen", *args)
+
+    def test_plan_is_selective_and_creates_no_outputs(self):
+        code, report = self.simulate("--plan")
+        self.assertEqual((code, report["status"]), (0, "planned"))
+        self.assertEqual([x["name"] for x in report["results"]], ["open"])
+        self.assertFalse(report["results"][0]["reference_exists"])
+        self.assertFalse((self.root / ".ui-checks").exists())
+        self.assertFalse((self.root / "References").exists())
+
+    def test_invalid_args_and_unknown_selectors_cannot_launch(self):
+        self.settings()
+        with patch("check.subprocess.run") as run:
+            for args in [("--rec",), ("--test", "BookTests/testMissing"), ("--record", "--plan"),
+                         ("--record", "--capture-only"), ("--max-fraction", "nan")]:
+                with self.subTest(args=args):
+                    code, report = self.invoke(*args)
+                    self.assertEqual((code, report["status"]), (2, "error"))
+            run.assert_not_called()
+
+    def test_unknown_device_keeps_input_out_of_json(self):
+        self.settings()
+        with patch("check.subprocess.run", side_effect=self.fake_run):
+            code, report = self.invoke("--plan", device="sensitive")
+        self.assertEqual((code, report["phase"]), (2, "devices"))
+
+    def test_capture_is_not_a_pass_and_does_not_create_baselines(self):
+        code, report = self.simulate("--capture-only")
+        self.assertEqual((code, report["status"]), (0, "captured"))
+        self.assertTrue((self.root / report["results"][0]["actual"]).is_file())
+        self.assertFalse((self.root / "References").exists())
+
+    def test_missing_reference_is_a_failure(self):
+        code, report = self.simulate()
+        self.assertEqual((code, report["status"]), (1, "failed"))
+        self.assertEqual(report["results"][0]["status"], "missing_reference")
+        self.assertFalse((self.root / "References").exists())
+
+    def test_record_match_mismatch_and_decode_error(self):
+        code, report = self.simulate("--record")
+        self.assertEqual((code, report["status"]), (0, "recorded"))
+        ref = self.root / report["results"][0]["reference"]
+        original = ref.read_bytes()
+        for delta, status, result in [(0, "passed", "matched"), (1, "failed", "different"),
+                                      (2, "error", "comparison_error")]:
+            with self.subTest(delta=delta):
+                code, report = self.simulate(delta=delta)
+                self.assertEqual((code, report["status"]), (delta, status))
+                self.assertEqual(report["results"][0]["status"], result)
+                self.assertEqual(ref.read_bytes(), original)
+
+    def test_test_failure_provides_local_log_only(self):
+        code, report = self.simulate(fail_test=True)
+        self.assertEqual((code, report["status"], report["phase"]), (2, "error", "test"))
+        self.assertEqual(report["device"], self.key)
+        self.assertIn("sensitive xcode diagnostics", (self.root / report["log"]).read_text())
